@@ -9,7 +9,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 CHUNK = 1024 * 1024
-VERSION = "0.1.0"
+VERSION = "0.2.0-rc.1"
 class TransferError(Exception): pass
 class Cancelled(TransferError): pass
 

@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "framesafe"
+version = "0.1.0"
+description = "Non-destructive SHA-256 verified folder transfer"
+requires-python = ">=3.10"
+[project.scripts]
+framesafe = "framesafe.__main__:main"
+[tool.setuptools.packages.find]
+include = ["framesafe*"]

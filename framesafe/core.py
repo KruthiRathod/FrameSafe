@@ -42,8 +42,21 @@ def _ancestors(path):
 def _signature(s):
     return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
 
+def _file_snapshot(path):
+    """Use open-file metadata consistently, particularly on Windows.
+
+    Directory-entry timestamps can lag handle timestamps immediately after a
+    write. Check the path type separately, then compare only handle metadata.
+    """
+    _plain(path)
+    with path.open('rb') as handle:
+        s = os.fstat(handle.fileno())
+        if not stat.S_ISREG(s.st_mode):
+            raise TransferError(f"Not a regular file: {path}")
+        return s
+
 def _digest(path, cancel=None, on_bytes=None):
-    before = _plain(path)
+    before = _file_snapshot(path)
     h = hashlib.sha256()
     with path.open('rb') as f:
         if _signature(os.fstat(f.fileno())) != _signature(before):
@@ -56,7 +69,7 @@ def _digest(path, cancel=None, on_bytes=None):
             if on_bytes: on_bytes(len(block))
         if _signature(os.fstat(f.fileno())) != _signature(before):
             raise TransferError(f"File changed during reading: {path}")
-    if _signature(_plain(path)) != _signature(before):
+    if _signature(_file_snapshot(path)) != _signature(before):
         raise TransferError(f"File changed after reading: {path}")
     return h.hexdigest(), before
 
@@ -74,7 +87,7 @@ def _scan(source):
             dirs.append(path.relative_to(source))
         for n in names:
             path = directory / n
-            s = _plain(path)
+            s = _file_snapshot(path)
             files.append((path.relative_to(source), s.st_size, _signature(s)))
     return dirs, files
 
@@ -140,7 +153,7 @@ def copy_tree(source, destination, *, cancel=None, progress=None):
             report["files"].append(record)
             tmp = None
             try:
-                if _signature(_plain(src)) != signature:
+                if _signature(_file_snapshot(src)) != signature:
                     raise TransferError(f"Source changed since scanning: {name}")
                 emit("hashing source", name, 0, size)
                 counter = 0
@@ -157,7 +170,7 @@ def copy_tree(source, destination, *, cancel=None, progress=None):
                     actual, info = _digest(dest, cancel)
                     if info.st_size != size or actual != expected:
                         raise TransferError(f"Destination conflict (not overwritten): {name}")
-                    if _signature(_plain(src)) != signature:
+                    if _signature(_file_snapshot(src)) != signature:
                         raise TransferError(f"Source changed: {name}")
                     record["status"] = "already_verified"
                 else:
@@ -186,7 +199,7 @@ def copy_tree(source, destination, *, cancel=None, progress=None):
                     actual, info = _digest(tmp,cancel,verify_progress)
                     if copied != size or info.st_size != size or actual != expected:
                         raise TransferError(f"Checksum/size mismatch: {name}")
-                    if _signature(_plain(src)) != signature:
+                    if _signature(_file_snapshot(src)) != signature:
                         raise TransferError(f"Source changed after copy: {name}")
                     _cancel(cancel)
                     # Preserve timestamps, but not source read-only permissions.
